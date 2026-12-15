@@ -2,8 +2,6 @@ import React, { useMemo, useState } from 'react'
 import {
   Calendar,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   Copy,
   FileText,
   Printer,
@@ -17,7 +15,6 @@ import {
   getCompaniesForPlatform,
 } from '../types'
 import {
-  LOGISTICS_CATEGORY_LABELS,
   PLATFORM_SHORT_CODE,
   formatDateBR,
   getRecordReportDate,
@@ -30,9 +27,6 @@ interface LogisticsReportViewProps {
   records: ReturnRecord[]
   onUpdateRecord: (updated: ReturnRecord) => void
 }
-
-const STANDARD_OBSERVATION =
-  'Este relatório contém apenas ocorrências relacionadas aos processos de separação, conferência, embalagem e expedição. Casos de desistência do cliente, atrasos de transporte, problemas de endereço ou outras situações externas não estão incluídos.'
 
 function shiftIsoDate(iso: string, days: number): string {
   const [y, m, d] = iso.split('-').map(Number)
@@ -84,7 +78,6 @@ export const LogisticsReportView: React.FC<LogisticsReportViewProps> = ({
   const [endDate, setEndDate] = useState(thisWeek.end)
   const [storeFilter, setStoreFilter] = useState<StoreFilter>('todas')
   const [customAttentionNote, setCustomAttentionNote] = useState('')
-  const [showExcluded, setShowExcluded] = useState(false)
   const [copied, setCopied] = useState(false)
 
   const realRecords = useMemo(
@@ -108,21 +101,11 @@ export const LogisticsReportView: React.FC<LogisticsReportViewProps> = ({
       )
   }, [realRecords, startDate, endDate, storeFilter])
 
-  const { included, excluded } = useMemo(() => {
-    const inc: Array<{
-      rec: ReturnRecord
-      cat: Exclude<LogisticsCategory, ''>
-    }> = []
-    const exc: ReturnRecord[] = []
-    for (const rec of inRangeRecords) {
-      const cat = inferLogisticsCategory(rec)
-      if (cat === 'nao_logistica') {
-        exc.push(rec)
-      } else {
-        inc.push({ rec, cat })
-      }
-    }
-    return { included: inc, excluded: exc }
+  const included = useMemo(() => {
+    return inRangeRecords.map((rec) => ({
+      rec,
+      cat: inferLogisticsCategory(rec),
+    }))
   }, [inRangeRecords])
 
   // Previous period comparison for "Pontos de Atenção"
@@ -135,7 +118,7 @@ export const LogisticsReportView: React.FC<LogisticsReportViewProps> = ({
       const d = getRecordReportDate(r)
       if (d < prevStart || d > prevEnd) return false
       if (!matchesStoreFilter(r.loja, storeFilter)) return false
-      return inferLogisticsCategory(r) !== 'nao_logistica'
+      return true
     }).length
   }, [realRecords, startDate, endDate, storeFilter])
 
@@ -145,11 +128,10 @@ export const LogisticsReportView: React.FC<LogisticsReportViewProps> = ({
       erro_quantidade: [] as ReturnRecord[],
       erro_cor_modelo: [] as ReturnRecord[],
       falha_embalagem: [] as ReturnRecord[],
+      nao_logistica: [] as ReturnRecord[],
     }
     for (const item of included) {
-      if (item.cat in groups) {
-        groups[item.cat as keyof typeof groups].push(item.rec)
-      }
+      groups[item.cat].push(item.rec)
     }
     return groups
   }, [included])
@@ -313,6 +295,13 @@ export const LogisticsReportView: React.FC<LogisticsReportViewProps> = ({
         summary.falha_embalagem
       )}`
     )
+    if (summary.nao_logistica.length > 0) {
+      lines.push(
+        `Desistência / Outros motivos: ${summary.nao_logistica.length}${listDetails(
+          summary.nao_logistica
+        )}`
+      )
+    }
     lines.push('')
 
     if (autoInsights.length > 0 || customAttentionNote.trim()) {
@@ -326,10 +315,7 @@ export const LogisticsReportView: React.FC<LogisticsReportViewProps> = ({
       lines.push('')
     }
 
-    lines.push('OBSERVAÇÕES')
-    lines.push(STANDARD_OBSERVATION)
-
-    return lines.join('\n')
+    return lines.join('\n').trimEnd()
   }
 
   const handleCopyText = async () => {
@@ -459,8 +445,7 @@ export const LogisticsReportView: React.FC<LogisticsReportViewProps> = ({
             </select>
           </div>
           <span className="ml-auto text-xs text-slate-500">
-            {included.length} ocorrência(s) logística(s) • {excluded.length}{' '}
-            fora do relatório
+            {included.length} ocorrência(s) no período
           </span>
         </div>
       </section>
@@ -494,15 +479,9 @@ export const LogisticsReportView: React.FC<LogisticsReportViewProps> = ({
           {included.length === 0 ? (
             <div className="mt-4 rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-5 py-8 text-center text-sm text-slate-500">
               <FileText className="mx-auto mb-2 h-6 w-6 text-slate-400" />
-              Nenhuma ocorrência logística registrada entre{' '}
+              Nenhuma ocorrência registrada entre{' '}
               <strong>{formatDateBR(startDate)}</strong> e{' '}
               <strong>{formatDateBR(endDate)}</strong>.
-              {excluded.length > 0 && (
-                <p className="mt-1 text-xs text-slate-400">
-                  Há {excluded.length} devolução(ões) marcadas como "Não
-                  logística" abaixo — você pode incluí-las se desejar.
-                </p>
-              )}
             </div>
           ) : (
             <ol className="mt-4 space-y-5">
@@ -574,7 +553,7 @@ export const LogisticsReportView: React.FC<LogisticsReportViewProps> = ({
                             Falha de embalagem
                           </option>
                           <option value="nao_logistica">
-                            Remover (Não logística)
+                            Desistência / Outros
                           </option>
                         </select>
                       </div>
@@ -624,6 +603,13 @@ export const LogisticsReportView: React.FC<LogisticsReportViewProps> = ({
               {summary.falha_embalagem.length}
               {renderSummaryDetails(summary.falha_embalagem)}
             </p>
+            {summary.nao_logistica.length > 0 && (
+              <p>
+                <strong>Desistência / Outros motivos:</strong>{' '}
+                {summary.nao_logistica.length}
+                {renderSummaryDetails(summary.nao_logistica)}
+              </p>
+            )}
           </div>
         </section>
 
@@ -658,86 +644,7 @@ export const LogisticsReportView: React.FC<LogisticsReportViewProps> = ({
             />
           </div>
         </section>
-
-        {/* OBSERVAÇÕES */}
-        <footer className="mt-8 border-t border-slate-200 pt-5 print:break-inside-avoid">
-          <h3 className="text-xs font-bold tracking-wider text-slate-500 uppercase">
-            OBSERVAÇÕES
-          </h3>
-          <p className="mt-2 text-xs leading-relaxed text-slate-600">
-            {STANDARD_OBSERVATION}
-          </p>
-        </footer>
       </article>
-
-      {/* Excluded ("Não logística") items in period — screen only */}
-      {excluded.length > 0 && (
-        <section className="mx-auto max-w-4xl rounded-2xl border border-slate-200 bg-white shadow-2xs print:hidden">
-          <button
-            type="button"
-            onClick={() => setShowExcluded((v) => !v)}
-            className="flex w-full cursor-pointer items-center justify-between px-5 py-3.5 text-left text-xs font-semibold text-slate-600 hover:bg-slate-50"
-          >
-            <span>
-              Devoluções fora do relatório neste período ({excluded.length}{' '}
-              classificadas como Não logística)
-            </span>
-            {showExcluded ? (
-              <ChevronUp className="h-4 w-4 text-slate-400" />
-            ) : (
-              <ChevronDown className="h-4 w-4 text-slate-400" />
-            )}
-          </button>
-          {showExcluded && (
-            <div className="divide-y divide-slate-100 border-t border-slate-100 px-5 py-2">
-              {excluded.map((rec) => (
-                <div
-                  key={rec.id}
-                  className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
-                >
-                  <div>
-                    <span className="font-mono font-semibold text-slate-700">
-                      {PLATFORM_SHORT_CODE[rec.plataforma]} {rec.idPedido}
-                    </span>{' '}
-                    — <span className="text-slate-700">{rec.nomeItem}</span>
-                    {rec.motivo && (
-                      <p className="text-[11px] text-slate-500">
-                        Motivo: {rec.motivo}
-                      </p>
-                    )}
-                  </div>
-                  <select
-                    value="nao_logistica"
-                    onChange={(e) =>
-                      onUpdateRecord({
-                        ...rec,
-                        categoriaLogistica: e.target.value as LogisticsCategory,
-                      })
-                    }
-                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-indigo-700 focus:border-indigo-500 focus:outline-none"
-                  >
-                    <option value="nao_logistica">
-                      {LOGISTICS_CATEGORY_LABELS.nao_logistica}
-                    </option>
-                    <option value="erro_separacao">
-                      + Incluir como Erro de separação
-                    </option>
-                    <option value="erro_quantidade">
-                      + Incluir como Erro de quantidade
-                    </option>
-                    <option value="erro_cor_modelo">
-                      + Incluir como Erro de cor/modelo
-                    </option>
-                    <option value="falha_embalagem">
-                      + Incluir como Falha de embalagem
-                    </option>
-                  </select>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-      )}
     </div>
   )
 }

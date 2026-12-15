@@ -341,7 +341,7 @@ export const ReturnDetailModal: React.FC<ReturnDetailModalProps> = ({
                     Possível falha de embalagem
                   </option>
                   <option value="nao_logistica">
-                    Não logística (fora do relatório)
+                    Desistência / Outros motivos
                   </option>
                 </select>
               </div>
